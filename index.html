@@ -179,6 +179,19 @@ details.raw td:first-child{color:var(--secondary);width:44%}
 .ctl button{width:44px;height:44px;display:grid;place-items:center;color:var(--label)}
 .ctl button:hover{background:var(--fill)}
 .ctl button + button{border-top:1px solid var(--separator)}
+/* Zone selection */
+.ctl button[aria-pressed=true]{background:var(--accent);color:#fff}
+#map.drawing{cursor:crosshair}
+#map.drawing .leaflet-marker-pane,#map.drawing .leaflet-overlay-pane{pointer-events:none}
+#drawHint{position:fixed;z-index:1001;top:max(12px, env(safe-area-inset-top));left:50%;transform:translateX(-50%);max-width:calc(100vw - 140px);
+  border-radius:22px;padding:6px 6px 6px 16px;display:flex;align-items:center;gap:12px;font-size:14px;font-weight:500}
+#drawHint .btn{height:32px;padding:0 14px;font-size:13px}
+.zone-bar{display:flex;align-items:center;gap:6px;margin-top:10px;padding:5px 5px 5px 12px;border-radius:12px;background:var(--accent-fill);color:var(--accent);font-size:13px;font-weight:600}
+.zone-bar .t{flex:1;min-width:0;display:flex;align-items:center;gap:6px}
+.zone-bar .zx{height:30px;padding:0 12px;border-radius:15px;background:var(--accent);color:#fff;font-weight:600;display:flex;align-items:center;gap:5px;white-space:nowrap}
+.zone-bar .zx[disabled]{opacity:.45;cursor:default}
+.zone-bar .zc{width:30px;height:30px;border-radius:50%;display:grid;place-items:center}
+.zone-bar .zc:hover{background:var(--fill)}
 #showPanel{position:fixed;z-index:1000;top:max(12px, env(safe-area-inset-top));left:max(12px, env(safe-area-inset-left));height:44px;padding:0 16px 0 12px;border-radius:22px;display:flex;align-items:center;gap:8px;font-weight:600}
 
 /* Popovers */
@@ -303,6 +316,13 @@ dialog p{margin:0;padding:0 20px 8px;color:var(--secondary);font-size:13px}
             <svg class="i" viewBox="0 0 24 24" style="width:14px;height:14px"><path d="m6 9 6 6 6-6" stroke-width="2.4"/></svg>
           </button>
         </div>
+        <div class="zone-bar hidden" id="zoneBar">
+          <span class="t"><svg class="i" viewBox="0 0 24 24" style="width:16px;height:16px"><path d="M5 8.5 12 4l7 5-2 9.5-10.5 1z" stroke-dasharray="3 2.4"/></svg><span id="zoneTxt"></span></span>
+          <button class="zx" id="zoneExport" title="Exporter les personnes de la zone au format Excel">
+            <svg class="i" viewBox="0 0 24 24" style="width:15px;height:15px"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19h14" stroke-width="2.2"/></svg>Excel</button>
+          <button class="zc" id="zoneClear" aria-label="Effacer la zone" title="Effacer la zone">
+            <svg class="i" viewBox="0 0 24 24" style="width:16px;height:16px"><path d="m6 6 12 12M18 6 6 18" stroke-width="2.2"/></svg></button>
+        </div>
       </div>
     </div>
     <div class="progress hidden" id="prog"><span id="progTxt"></span><div class="track"><div></div></div></div>
@@ -334,6 +354,9 @@ dialog p{margin:0;padding:0 20px 8px;color:var(--secondary);font-size:13px}
     <button data-pop="layers" aria-label="Affichage de la carte" title="Affichage de la carte" aria-haspopup="dialog">
       <svg class="i" viewBox="0 0 24 24"><path d="m12 3.5 9 4.5-9 4.5L3 8z"/><path d="m3 12 9 4.5 9-4.5M3 16l9 4.5 9-4.5"/></svg>
     </button>
+    <button id="zoneBtn" aria-label="Sélectionner une zone" title="Sélectionner une zone" aria-pressed="false">
+      <svg class="i" viewBox="0 0 24 24"><path d="M5 8.5 12 4l7 5-2 9.5-10.5 1z" stroke-dasharray="3 2.4"/></svg>
+    </button>
     <button id="fitAll" aria-label="Tout afficher" title="Tout afficher">
       <svg class="i" viewBox="0 0 24 24"><path d="M4 9V5.5A1.5 1.5 0 0 1 5.5 4H9M15 4h3.5A1.5 1.5 0 0 1 20 5.5V9M20 15v3.5a1.5 1.5 0 0 1-1.5 1.5H15M9 20H5.5A1.5 1.5 0 0 1 4 18.5V15"/></svg>
     </button>
@@ -342,6 +365,11 @@ dialog p{margin:0;padding:0 20px 8px;color:var(--secondary);font-size:13px}
     <button id="zin" aria-label="Zoomer" title="Zoomer"><svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
     <button id="zout" aria-label="Dézoomer" title="Dézoomer"><svg class="i" viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
   </div>
+</div>
+
+<div id="drawHint" class="glass hidden" role="status">
+  <span>Dessine le contour de la zone sur la carte</span>
+  <button class="btn" id="drawCancel">Annuler</button>
 </div>
 
 <!-- Popover: options -->
@@ -444,7 +472,7 @@ function padding(){
 }
 
 /* ═════════ State ═════════ */
-const S = { file:'', headers:[], rows:[], col:{}, people:[], status:'all', tag:'', q:'', sel:null, listScroll:0 };
+const S = { file:'', headers:[], rows:[], col:{}, people:[], status:'all', tag:'', q:'', sel:null, listScroll:0, zone:null };
 const DATA_KEY = 'carte_v1', GEO_KEY = 'geocache_v1';
 const geoCache = store.get(GEO_KEY) || {};
 
@@ -564,6 +592,7 @@ async function loadFile(file){
       }
     }
     if (!best || !best.rows.length){ toastList('Ce fichier ne contient aucune ligne.', 'Choisis un autre fichier Excel.'); return; }
+    clearZone(true);
     S.file = file.name; S.rows = best.rows; S.headers = best.headers; S.col = detect(S.headers);
     const hasLoc = (S.col.lat && S.col.lon) || S.col.adresse || S.col.ville || S.col.cp;
     if (!hasLoc || !(S.col.nom || S.col.prenom)) openColumns(); else build(true);
@@ -625,6 +654,7 @@ function visible(){
   return S.people.filter(p =>
     (S.status === 'all' || p.status === S.status) &&
     (!S.tag || p.labels.includes(S.tag)) &&
+    (!S.zone || (validLL(p) && inZone(p))) &&
     (!q || norm(`${p.title} ${p.last} ${p.first} ${p.city} ${p.cp} ${p.street} ${p.mail}`).includes(q)));
 }
 function render(){
@@ -642,6 +672,12 @@ function render(){
   $('#tagChip').classList.toggle('hidden', !S.people.some(p => p.labels.length));
   $('#tagChip').setAttribute('aria-pressed', !!S.tag);
   $('#tagChipTxt').textContent = S.tag || 'Étiquettes';
+  $('#zoneBar').classList.toggle('hidden', !S.zone);
+  if (S.zone){
+    const filtered = S.q || S.tag || S.status !== 'all';
+    $('#zoneTxt').textContent = `${vis.length} personne${vis.length > 1 ? 's' : ''} dans la zone` + (filtered ? ' (filtrées)' : '');
+    $('#zoneExport').disabled = !vis.length;
+  }
 }
 function buildTagMenu(){
   const count = new Map();
@@ -687,7 +723,7 @@ function renderList(vis){
   const list = $('#list');
   if (!S.people.length){ list.innerHTML = dropZone(); bindDrop(); return; }
   if (!vis.length){
-    list.innerHTML = `<div class="empty"><b>Aucun résultat</b>Aucune personne ne correspond${S.q ? ` à « ${esc(S.q)} »` : ''} avec ces filtres.</div>`; return;
+    list.innerHTML = `<div class="empty"><b>Aucun résultat</b>${S.zone && !S.q && !S.tag && S.status === 'all' ? 'Aucune personne dans la zone dessinée.' : `Aucune personne ne correspond${S.q ? ` à « ${esc(S.q)} »` : ''} avec ces filtres${S.zone ? ' dans cette zone' : ''}.`}</div>`; return;
   }
   const groups = new Map();
   for (const p of vis){ const k = norm(p.city) || '~'; if (!groups.has(k)) groups.set(k, {city:p.city || 'Commune inconnue', items:[]}); groups.get(k).items.push(p); }
@@ -871,17 +907,26 @@ document.addEventListener('click', e => { if (openPop && !openPop.el.contains(e.
 
 $('#mOpen').onclick = () => { closePop(); fileInput.value = ''; fileInput.click(); };
 $('#mCols').onclick = () => { closePop(); if (S.headers.length) openColumns(); else fileInput.click(); };
-$('#mExport').onclick = () => {
-  closePop(); if (!S.people.length) return;
-  const out = S.people.map(p => ({...p.row, ...(S.col.lat ? {} : {latitude:p.lat ?? '', longitude:p.lon ?? ''})}));
+function exportXLSX(people, suffix, sheet){
+  if (!people.length) return;
+  const out = people.map(p => ({...p.row, ...(S.col.lat ? {} : {latitude:p.lat ?? '', longitude:p.lon ?? ''})}));
+  const ws = XLSX.utils.json_to_sheet(out, {header:[...S.headers, ...(S.col.lat ? [] : ['latitude', 'longitude'])]});
   const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(out), 'Données');
-  XLSX.writeFile(wb, S.file.replace(/\.(xlsx?|csv)$/i, '') + ' (coordonnées).xlsx');
+  XLSX.utils.book_append_sheet(wb, ws, sheet);
+  XLSX.writeFile(wb, (S.file.replace(/\.(xlsx?|csv)$/i, '') || 'carte') + ` (${suffix}).xlsx`);
+}
+$('#mExport').onclick = () => { closePop(); exportXLSX(S.people, 'coordonnées', 'Données'); };
+$('#zoneExport').onclick = () => {
+  const vis = visible();
+  // keep the list order: by commune, then by name
+  vis.sort((a, b) => (a.city || '').localeCompare(b.city || '', 'fr') || (a.last || a.title).localeCompare(b.last || b.title, 'fr'));
+  exportXLSX(vis, `zone, ${vis.length} personne${vis.length > 1 ? 's' : ''}`, 'Zone');
 };
 $('#mForget').onclick = () => {
   closePop();
   store.del(DATA_KEY);
   Object.assign(S, {file:'', headers:[], rows:[], col:{}, people:[], sel:null, q:'', tag:''});
+  stopDrawing(); clearZone(true);
   $('#q').value = ''; $('#tools').classList.add('hidden');
   closeFiche(true); drawMap([]); renderList([]);
   $('#subtitle').textContent = 'Aucun fichier ouvert';
@@ -908,12 +953,96 @@ document.addEventListener('keydown', e => {
     if (S.sel) closeFiche(); $('#q').focus(); $('#q').select();
   }
   if (e.key === 'Escape'){
+    if (drawing){ stopDrawing(); return; }
     if (openPop){ closePop(); return; }
     if (S.sel){ closeFiche(); return; }
-    if (document.activeElement === $('#q') && S.q){ $('#q').value = ''; S.q = ''; render(); }
+    if (document.activeElement === $('#q') && S.q){ $('#q').value = ''; S.q = ''; render(); return; }
+    if (S.zone){ clearZone(); return; }
   }
 });
 if (matchMedia('(pointer: coarse)').matches) $('#kbd').remove();
+
+/* ═════════ Zone selection (freehand lasso) ═════════ */
+let drawing = false, zoneLayer = null, trace = null, pts = null, zoneBox = null;
+const ZONE_STYLE = {color:'#0a84ff', weight:2.5, fillColor:'#0a84ff', fillOpacity:.1, interactive:false};
+const mapEl = map.getContainer();
+// Ray casting in lat/lon: accurate enough at the scale of a drawn zone
+function inZone(p){
+  if (!zoneBox.contains([p.lat, p.lon])) return false;
+  const z = S.zone; let inside = false;
+  for (let i = 0, j = z.length - 1; i < z.length; j = i++){
+    const [yi, xi] = z[i], [yj, xj] = z[j];
+    if ((yi > p.lat) !== (yj > p.lat) && p.lon < (xj - xi) * (p.lat - yi) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+function startDrawing(){
+  if (!S.people.length) return;
+  closePop(); drawing = true;
+  map.dragging.disable(); map.doubleClickZoom.disable(); map.boxZoom.disable();
+  mapEl.classList.add('drawing');
+  $('#drawHint').classList.remove('hidden');
+  $('#zoneBtn').setAttribute('aria-pressed', 'true');
+}
+function stopDrawing(){
+  if (!drawing) return;
+  drawing = false; pts = null;
+  if (trace){ map.removeLayer(trace); trace = null; }
+  map.dragging.enable(); map.doubleClickZoom.enable(); map.boxZoom.enable();
+  mapEl.classList.remove('drawing');
+  $('#drawHint').classList.add('hidden');
+  $('#zoneBtn').setAttribute('aria-pressed', 'false');
+}
+function setZone(latlngs){
+  if (zoneLayer) map.removeLayer(zoneLayer);
+  zoneLayer = L.polygon(latlngs, ZONE_STYLE).addTo(map);
+  S.zone = latlngs.map(ll => [ll.lat, ll.lng]);
+  zoneBox = zoneLayer.getBounds();
+  if (S.sel) closeFiche(true);
+  render();
+  if (panel.classList.contains('collapsed')) showPanel(true);
+  if (compact()) setDetent(Math.max(detent, 1));
+  $('#list').scrollTop = 0;
+}
+function clearZone(silent){
+  if (zoneLayer){ map.removeLayer(zoneLayer); zoneLayer = null; }
+  if (!S.zone) return;
+  S.zone = null; zoneBox = null;
+  if (!silent){ if (S.sel) closeFiche(true); render(); }
+}
+mapEl.addEventListener('pointerdown', e => {
+  if (!drawing || e.button > 0) return;
+  e.preventDefault(); e.stopPropagation();
+  mapEl.setPointerCapture(e.pointerId);
+  pts = [map.mouseEventToLatLng(e)];
+  if (trace) map.removeLayer(trace);
+  trace = L.polyline(pts, {...ZONE_STYLE, dashArray:'6 6'}).addTo(map);
+}, true);
+mapEl.addEventListener('pointermove', e => {
+  if (!drawing || !pts) return;
+  e.stopPropagation();
+  const ll = map.mouseEventToLatLng(e);
+  // skip points closer than 4px to keep the polygon light
+  if (map.latLngToContainerPoint(pts[pts.length - 1]).distanceTo(map.latLngToContainerPoint(ll)) < 4) return;
+  pts.push(ll); trace.setLatLngs(pts);
+}, true);
+const endTrace = e => {
+  if (!drawing || !pts) return;
+  e.stopPropagation();
+  const done = pts; pts = null;
+  if (trace){ map.removeLayer(trace); trace = null; }
+  // a tap or a tiny scribble is not a zone: stay in drawing mode
+  const b = L.latLngBounds(done), a = map.latLngToContainerPoint(b.getNorthWest()), c = map.latLngToContainerPoint(b.getSouthEast());
+  if (done.length < 3 || Math.abs(c.x - a.x) < 12 || Math.abs(c.y - a.y) < 12) return;
+  stopDrawing(); setZone(done);
+};
+mapEl.addEventListener('pointerup', endTrace, true);
+mapEl.addEventListener('pointercancel', endTrace, true);
+// swallow the click that follows the end of a trace, so it doesn't hit a pin
+mapEl.addEventListener('click', e => { if (mapEl.classList.contains('drawing')) e.stopPropagation(); }, true);
+$('#zoneBtn').onclick = () => drawing ? stopDrawing() : startDrawing();
+$('#drawCancel').onclick = stopDrawing;
+$('#zoneClear').onclick = () => clearZone();
 
 /* ═════════ Bottom sheet (compact width) ═════════ */
 let detent = 0;
